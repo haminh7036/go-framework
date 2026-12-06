@@ -65,11 +65,17 @@ func TestStreamedDownloadsAndKeyedJSONStreams(t *testing.T) {
 // closeRecorder is a body that records whether it was closed.
 type closeRecorder struct {
 	io.Reader
-	closed bool
+	closed  bool
+	closes  atomic.Int32
+	onClose func()
 }
 
 func (b *closeRecorder) Close() error {
 	b.closed = true
+	b.closes.Add(1)
+	if b.onClose != nil {
+		b.onClose()
+	}
 
 	return nil
 }
@@ -488,5 +494,96 @@ func TestStreamsSkipProducerOnHeadAndNoBodyStatuses(t *testing.T) {
 	}
 	if called.Load() {
 		t.Error("streaming producer ran for HEAD or 304 response")
+	}
+}
+
+func TestProxyAndAttachmentCloseBodiesWhenSkippedOrReplaced(t *testing.T) {
+	var events []string
+	var body *closeRecorder
+
+	handler := web.Handler(func(r *web.Request) *web.Response {
+		switch r.URL.Path {
+		case "/proxy/200", "/proxy/replaced":
+			return web.Proxy(&http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": {"text/plain"}},
+				Body:       body,
+			})
+		case "/proxy/204":
+			return web.Proxy(&http.Response{
+				StatusCode: http.StatusNoContent,
+				Header:     http.Header{},
+				Body:       body,
+			})
+		case "/proxy/304":
+			return web.Proxy(&http.Response{
+				StatusCode: http.StatusNotModified,
+				Header:     http.Header{},
+				Body:       body,
+			})
+		case "/attachment/200", "/attachment/replaced":
+			r.OnFinish(func() { events = append(events, "finish") })
+			return web.Attachment("report.csv", body)
+		case "/attachment/304":
+			return web.Attachment("report.csv", body).WithStatus(http.StatusNotModified)
+		}
+
+		return web.Abort(http.StatusNotFound)
+	}).Through(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+		res := next(r)
+		if strings.HasSuffix(r.URL.Path, "/replaced") {
+			return web.Text("replaced")
+		}
+
+		return res
+	}))
+
+	k, _ := kernel(handler)
+
+	for _, tc := range []struct {
+		name       string
+		method     string
+		path       string
+		status     int
+		body       string
+		checkOrder bool
+	}{
+		{"proxy GET 200", http.MethodGet, "/proxy/200", http.StatusOK, "payload", false},
+		{"proxy HEAD 200", http.MethodHead, "/proxy/200", http.StatusOK, "", false},
+		{"proxy GET 204", http.MethodGet, "/proxy/204", http.StatusNoContent, "", false},
+		{"proxy GET 304", http.MethodGet, "/proxy/304", http.StatusNotModified, "", false},
+		{"proxy replaced", http.MethodGet, "/proxy/replaced", http.StatusOK, "replaced", false},
+		{"attachment GET 200", http.MethodGet, "/attachment/200", http.StatusOK, "payload", true},
+		{"attachment HEAD 200", http.MethodHead, "/attachment/200", http.StatusOK, "", true},
+		{"attachment GET 304", http.MethodGet, "/attachment/304", http.StatusNotModified, "", false},
+		{"attachment replaced", http.MethodGet, "/attachment/replaced", http.StatusOK, "replaced", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events = nil
+			body = &closeRecorder{
+				Reader:  strings.NewReader("payload"),
+				onClose: func() { events = append(events, "close") },
+			}
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			k.ServeHTTP(rec, req)
+
+			if rec.Code != tc.status {
+				t.Errorf("status = %d, want %d", rec.Code, tc.status)
+			}
+			if got := rec.Body.String(); got != tc.body {
+				t.Errorf("body = %q, want %q", got, tc.body)
+			}
+			if got := body.closes.Load(); got != 1 {
+				t.Errorf("close count = %d, want 1", got)
+			}
+			if tc.checkOrder {
+				wantOrder := []string{"close", "finish"}
+				if diff := cmp.Diff(wantOrder, events); diff != "" {
+					t.Errorf("cleanup order mismatch (-want +got):\n%s", diff)
+				}
+			}
+		})
 	}
 }

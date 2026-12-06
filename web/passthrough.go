@@ -31,17 +31,19 @@ var strippedProxyHeaders = [...]string{
 //	return web.Proxy(res)
 //
 // The upstream body is streamed without buffering the full payload in memory
-// and is closed when streaming finishes or the client disconnects. Proxy
+// and is closed when the response finishes or the client disconnects. Proxy
 // strips hop-by-hop headers (such as Connection and Transfer-Encoding) and
 // Set-Cookie so upstream cookies cannot be set on your domain. You can chain
 // status or header changes on the returned [*Response] before returning it.
 func Proxy(res *http.Response) *Response {
 	out := Stream(func(w io.Writer) error {
-		defer res.Body.Close()
 		_, err := io.Copy(w, res.Body)
 
 		return err
 	})
+	if res.Body != nil {
+		out.closeWith(res.Body)
+	}
 	out.Status = res.StatusCode
 	out.Header.Del("Content-Type")
 	for key, values := range res.Header {

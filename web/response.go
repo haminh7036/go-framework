@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.laravel.com/config"
@@ -427,19 +428,42 @@ func serveContent(w http.ResponseWriter, r *Request, name string, modified time.
 
 // Attachment streams content as a browser download named name without
 // buffering the full payload in memory. If content implements [io.Closer],
-// Attachment closes it when streaming finishes. Content-Type is inferred from
+// Attachment closes it when the response finishes. Content-Type is inferred from
 // name's extension unless set explicitly.
 //
 // For a file on disk, prefer [Download], which also supports Range requests.
 func Attachment(name string, content io.Reader) *Response {
-	return StreamDownload(name, func(w io.Writer) error {
-		if closer, ok := content.(io.Closer); ok {
-			defer closer.Close()
-		}
+	out := StreamDownload(name, func(w io.Writer) error {
 		_, err := io.Copy(w, content)
 
 		return err
 	})
+	if closer, ok := content.(io.Closer); ok {
+		out.closeWith(closer)
+	}
+
+	return out
+}
+
+// closeWith ensures c is closed once when res finishes writing its stream,
+// or when the request ends if the stream never runs (such as when middleware
+// or an error replaces res before write).
+func (res *Response) closeWith(c io.Closer) *Response {
+	closeOnce := sync.OnceFunc(func() { _ = c.Close() })
+	if stream := res.stream; stream != nil {
+		res.stream = func(w http.ResponseWriter, r *Request) {
+			defer closeOnce()
+			stream(w, r)
+		}
+	}
+	// Append directly rather than calling Then so normal responses don't
+	// capture a stack trace or override a caller's own Then call site.
+	res.pending = append(res.pending, func(r *Request, _ *Response) error {
+		r.OnFinish(closeOnce)
+		return nil
+	})
+
+	return res
 }
 
 // StreamDownload streams generated content as a browser download named name,
