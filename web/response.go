@@ -448,13 +448,12 @@ func Attachment(name string, content io.Reader) *Response {
 // closeWith ensures c is closed once when res finishes writing its stream,
 // or when the request ends if the stream never runs (such as when middleware
 // or an error replaces res before write).
-func (res *Response) closeWith(c io.Closer) *Response {
+func (res *Response) closeWith(c io.Closer) {
 	closeOnce := sync.OnceFunc(func() { _ = c.Close() })
-	if stream := res.stream; stream != nil {
-		res.stream = func(w http.ResponseWriter, r *Request) {
-			defer closeOnce()
-			stream(w, r)
-		}
+	stream := res.stream
+	res.stream = func(w http.ResponseWriter, r *Request) {
+		defer closeOnce()
+		stream(w, r)
 	}
 	// Append directly rather than calling Then so normal responses don't
 	// capture a stack trace or override a caller's own Then call site.
@@ -462,8 +461,6 @@ func (res *Response) closeWith(c io.Closer) *Response {
 		r.OnFinish(closeOnce)
 		return nil
 	})
-
-	return res
 }
 
 // StreamDownload streams generated content as a browser download named name,

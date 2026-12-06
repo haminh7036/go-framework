@@ -65,13 +65,11 @@ func TestStreamedDownloadsAndKeyedJSONStreams(t *testing.T) {
 // closeRecorder is a body that records whether it was closed.
 type closeRecorder struct {
 	io.Reader
-	closed  bool
 	closes  atomic.Int32
 	onClose func()
 }
 
 func (b *closeRecorder) Close() error {
-	b.closed = true
 	b.closes.Add(1)
 	if b.onClose != nil {
 		b.onClose()
@@ -108,8 +106,8 @@ func TestAProxiedResponsePassesOnItsStatusHeadersAndBody(t *testing.T) {
 			t.Errorf("the %s header was passed on as %q", name, value)
 		}
 	}
-	if !body.closed {
-		t.Error("the proxied body wasn't closed")
+	if got := body.closes.Load(); got != 1 {
+		t.Errorf("the proxied body was closed %d times, want 1", got)
 	}
 }
 
