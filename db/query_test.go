@@ -352,6 +352,10 @@ func TestJSONPathsReadCompareAndWriteDocuments(t *testing.T) {
 			// MySQL's JSON functions return text in a binary collation.
 			{"like on a key ignores case", settings.WhereLike("options->theme", "DARK", false), []string{"taylor"}},
 			{"not like on a key ignores case", settings.WhereNotLike("options->language", "EN", false), []string{"abigail"}},
+			{"like on an element ignores case", settings.WhereLike("options->languages[0]", "EN%", false), []string{"taylor"}},
+			{"like on an element matches case", settings.WhereLike("options->languages[0]", "en%", true), []string{"taylor"}},
+			{"not like on an element ignores case", settings.WhereNotLike("options->languages[0]", "EN%", false), []string{"abigail"}},
+			{"not like on an element matches case", settings.WhereNotLike("options->languages[0]", "en%", true), []string{"abigail"}},
 		}
 		for _, c := range cases {
 			if diff := cmp.Diff(c.want, names(c.query)); diff != "" {

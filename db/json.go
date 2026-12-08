@@ -92,7 +92,7 @@ func (d Dialect) jsonText(p jsonPath) string {
 	case len(p.steps) == 0:
 		return d.Quote(p.column)
 	case d == Postgres:
-		return d.Quote(p.column) + arrows(p.steps, true)
+		return "(" + d.Quote(p.column) + arrows(p.steps, true) + ")"
 	case d == SQLite:
 		return "json_extract(" + d.Quote(p.column) + ", " + pathLiteral(p.steps) + ")"
 	}
