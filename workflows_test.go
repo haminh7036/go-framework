@@ -1610,7 +1610,6 @@ func TestAnEarlyWakeUpReschedulesInsteadOfHangingTheRun(t *testing.T) {
 			if info.Status != workflow.Waiting {
 				t.Fatalf("status after resume advance = %s, want waiting", info.Status)
 			}
-			// Stale timeout job at +1h and new sleep job at +2h1m are both queued.
 			client.AssertDatabaseCount("apptest_jobs", 2)
 
 			client.TravelTo(base.Add(time.Hour))

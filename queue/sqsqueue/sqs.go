@@ -522,8 +522,8 @@ func seconds(d time.Duration) int64 {
 	return int64((max(d, 0) + time.Second - 1) / time.Second)
 }
 
-// availableAt returns the Unix timestamp in whole seconds at or after
-// now.Add(delay), so a multi-hop delayed message never becomes available early.
+// availableAt rounds now.Add(delay) up to whole Unix seconds so multi-hop
+// delays never become available early.
 func availableAt(now time.Time, delay time.Duration) int64 {
 	due := now.Add(delay)
 	if due.Nanosecond() > 0 {
@@ -533,8 +533,6 @@ func availableAt(now time.Time, delay time.Duration) int64 {
 	return due.Unix()
 }
 
-// remainingWait reports how much time remains until available (a Unix second
-// timestamp), or 0 when available is unset or already due.
 func remainingWait(now time.Time, available int64) time.Duration {
 	if available <= 0 {
 		return 0

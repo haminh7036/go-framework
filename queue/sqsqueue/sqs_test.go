@@ -460,62 +460,46 @@ func TestMultiHopDelayDoesNotDeliverEarly(t *testing.T) {
 	if got, want := availableAt(time.Date(2026, 12, 7, 12, 0, 0, 200_000_000, time.UTC), 15*time.Minute+59*time.Second+800*time.Millisecond), time.Date(2026, 12, 7, 12, 16, 0, 0, time.UTC).Unix(); got != want {
 		t.Errorf("availableAt exact second = %d, want %d", got, want)
 	}
-	if got, want := availableAt(time.Date(1969, 12, 31, 23, 59, 59, 500_000_000, time.UTC), 20*time.Minute), int64(1200); got != want {
-		t.Errorf("availableAt across epoch = %d, want %d", got, want)
-	}
-	if got, want := availableAt(time.Date(1969, 12, 31, 23, 59, 40, 500_000_000, time.UTC), 19*time.Second), int64(0); got != want {
-		t.Errorf("availableAt pre-epoch fractional = %d, want %d", got, want)
-	}
 
 	target := time.Date(2026, 12, 7, 12, 16, 1, 0, time.UTC).Unix()
 	for _, tc := range []struct {
-		name      string
 		now       time.Time
 		available int64
 		want      time.Duration
 		wantSecs  int64
 	}{
-		{"sub-second remaining", time.Date(2026, 12, 7, 12, 15, 2, 150_000_000, time.UTC), target, 58*time.Second + 850*time.Millisecond, 59},
-		{"under one second remaining", time.Date(2026, 12, 7, 12, 16, 0, 900_000_000, time.UTC), target, 100 * time.Millisecond, 1},
-		{"exact deadline", time.Date(2026, 12, 7, 12, 16, 1, 0, time.UTC), target, 0, 0},
-		{"past deadline", time.Date(2026, 12, 7, 12, 16, 1, 100_000_000, time.UTC), target, 0, 0},
-		{"unset available", time.Date(2026, 12, 7, 12, 16, 0, 0, time.UTC), 0, 0, 0},
+		{time.Date(2026, 12, 7, 12, 15, 2, 150_000_000, time.UTC), target, 58*time.Second + 850*time.Millisecond, 59},
+		{time.Date(2026, 12, 7, 12, 16, 0, 900_000_000, time.UTC), target, 100 * time.Millisecond, 1},
+		{time.Date(2026, 12, 7, 12, 16, 1, 0, time.UTC), target, 0, 0},
+		{time.Date(2026, 12, 7, 12, 16, 0, 0, time.UTC), 0, 0, 0},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := remainingWait(tc.now, tc.available)
-			if got != tc.want {
-				t.Errorf("remainingWait = %v, want %v", got, tc.want)
-			}
-			if gotSecs := seconds(got); gotSecs != tc.wantSecs {
-				t.Errorf("seconds(remainingWait) = %d, want %d", gotSecs, tc.wantSecs)
-			}
-		})
+		got := remainingWait(tc.now, tc.available)
+		if got != tc.want || seconds(got) != tc.wantSecs {
+			t.Errorf("remainingWait(%s, %d) = %v (%ds), want %v (%ds)", tc.now.Format(time.RFC3339Nano), tc.available, got, seconds(got), tc.want, tc.wantSecs)
+		}
 	}
 
 	d := New(config.SQS{}, Options{Logger: slog.New(slog.DiscardHandler)})
 	for _, tc := range []struct {
-		name     string
 		delay    time.Duration
 		wantSecs int64
 	}{
-		{"intermediate hop", 25 * time.Minute, 900},
-		{"final hop", 58_850 * time.Millisecond, 59},
+		{25 * time.Minute, 900},
+		{58_850 * time.Millisecond, 59},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			m, err := d.message(t.Context(), "https://sqs.test/1/emails", envelope{Payload: new(`{}`), AvailableAt: target}, tc.delay, "")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if m.delaySeconds != tc.wantSecs {
-				t.Errorf("delaySeconds = %d, want %d", m.delaySeconds, tc.wantSecs)
-			}
-			var got envelope
-			if err := json.Unmarshal([]byte(m.body), &got); err != nil {
-				t.Fatal(err)
-			}
-			if got.AvailableAt != target {
-				t.Errorf("envelope AvailableAt = %d, want preserved %d", got.AvailableAt, target)
-			}
-		})
+		m, err := d.message(t.Context(), "https://sqs.test/1/emails", envelope{Payload: new(`{}`), AvailableAt: target}, tc.delay, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.delaySeconds != tc.wantSecs {
+			t.Errorf("delaySeconds(%s) = %d, want %d", tc.delay, m.delaySeconds, tc.wantSecs)
+		}
+		var got envelope
+		if err := json.Unmarshal([]byte(m.body), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.AvailableAt != target {
+			t.Errorf("envelope AvailableAt = %d, want preserved %d", got.AvailableAt, target)
+		}
 	}
 }

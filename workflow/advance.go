@@ -137,10 +137,9 @@ func (w *Workflows) advanceClaimed(ctx context.Context, record RunRecord, lease 
 		if err := w.store.Release(ctx, record.ID, lease, Outcome{Status: Waiting, WakeAt: wakeAt}, now); err != nil {
 			return advanced{}, unlessLost(err)
 		}
-		// A wake-up is already queued when an earlier advance suspended
-		// until the same time, unless this job is that wake-up arriving early.
-		// Compare with Before because database stores truncate wakeAt down to
-		// their configured TimePrecision.
+		// A wake-up is already queued when an earlier advance suspended until the
+		// same time, unless this job is that wake-up arriving early (Before
+		// accounts for stores truncating wakeAt to TimePrecision).
 		if record.WakeAt.Equal(wakeAt) && record.WakeAt.After(now) && scheduledFor.Before(wakeAt) {
 			return advanced{}, nil
 		}
@@ -337,12 +336,10 @@ func (w *Workflows) enqueue(ctx context.Context, id RunID, connection, queueName
 		return nil
 	}
 	q := queue.From(ctx).Connection(connection).OnQueue(queueName)
-	job := advanceJob{RunID: id}
 	if due {
 		q = q.Delay(at.Sub(now))
-		job.WakeAt = wakeAt
 	}
-	_, err := q.Dispatch(ctx, job)
+	_, err := q.Dispatch(ctx, advanceJob{RunID: id, WakeAt: wakeAt})
 
 	return err
 }

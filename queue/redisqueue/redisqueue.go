@@ -345,9 +345,8 @@ func key(queue, suffix string) string {
 	return "queues:{" + queue + "}" + suffix
 }
 
-// unixMilli is the Unix time in milliseconds d from now, on the clock of
-// the application that ctx carries. Positive delays round the target time up
-// so a job never runs early; non-positive delays return the floored current time.
+// unixMilli returns the Unix time in milliseconds d from now, rounding
+// positive delays up so a job never runs early.
 func unixMilli(ctx context.Context, d time.Duration) string {
 	now := scope.Now(ctx)
 	if d <= 0 {
